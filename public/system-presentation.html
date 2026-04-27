@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Atup-atup Falls — Hiking Permit System (Technical Overview)</title>
+  <!-- No external stylesheets: keeps file:// and embedded previews (iframe) free of cross-origin / mixed-content issues -->
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --muted: #94a3b8;
+      --text: #f1f5f9;
+      --accent: #10b981;
+      --accent-dim: #059669;
+      --border: #334155;
+      --warning: #f59e0b;
+      --danger: #f43f5e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { height: 100%; }
+    /* Flex column + min-height:0 so the slide body scrolls instead of vanishing in nested flex contexts */
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+    .context-bar {
+      flex-shrink: 0;
+      padding: 0.6rem 1.25rem 0.55rem;
+      border-bottom: 1px solid var(--border);
+      background: #020617;
+    }
+    .context-inner { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.5rem; }
+    .context-doc { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .context-sep { color: #475569; }
+    .context-section { font-size: 0.88rem; font-weight: 600; color: #e2e8f0; }
+    .context-blurb {
+      margin: 0.4rem 0 0;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: #cbd5e1;
+      max-width: 52rem;
+    }
+    .context-blurb:empty { display: none; }
+    .deck {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .slide {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      padding: 1.5rem 3.5rem 5.25rem;
+      max-width: 58rem;
+      margin: 0 auto;
+      width: 100%;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .slide.active {
+      display: flex;
+      flex-direction: column;
+      animation: in 0.35s ease;
+    }
+    .slide.active.title-slide { justify-content: center; text-align: center; align-items: center; }
+    @keyframes in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+    h1 { font-family: Georgia, "Times New Roman", Times, serif; font-size: 2.35rem; font-weight: 400; line-height: 1.15; }
+    h2 { font-size: 1.5rem; font-weight: 600; margin-bottom: 1rem; color: #fff; }
+    h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); font-weight: 600; margin-bottom: 0.5rem; }
+    p, li { font-size: 1rem; line-height: 1.65; color: #cbd5e1; }
+    .slide .muted { color: var(--muted); font-size: 0.95rem; }
+    .slide strong { color: #e2e8f0; font-weight: 600; }
+    ul { margin: 0.75rem 0 0 1.25rem; }
+    li { margin: 0.4rem 0; }
+
+    .title-slide { text-align: center; display: flex; flex-direction: column; justify-content: center; min-height: 100%; }
+    .title-slide h1 { font-size: 2.75rem; }
+    .badge {
+      display: inline-block; margin-top: 1rem; padding: 0.35rem 0.9rem; border-radius: 9999px;
+      border: 1px solid var(--border); background: var(--card); color: var(--accent); font-size: 0.8rem; font-weight: 500;
+    }
+    .sub { margin-top: 1rem; font-size: 1.1rem; color: var(--muted); }
+
+    .grid-2 { display: grid; gap: 1.25rem; grid-template-columns: 1fr 1fr; }
+    @media (max-width: 700px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .callout {
+      margin-top: 1rem; padding: 1rem 1.15rem; border-radius: 0.75rem; border: 1px solid var(--border);
+      background: rgba(16, 185, 129, 0.08); font-size: 0.95rem; color: #cbd5e1;
+    }
+    .code-block {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.78rem; line-height: 1.55;
+      background: #020617; border: 1px solid var(--border); border-radius: 0.5rem; padding: 1rem 1.1rem; margin: 0.75rem 0; overflow-x: auto; color: #a5f3fc;
+    }
+    .kbd { font-size: 0.75rem; padding: 0.15rem 0.4rem; border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: #cbd5e1; }
+
+    .flow { margin: 1rem 0; font-family: ui-monospace, monospace; font-size: 0.72rem; line-height: 1.7; color: #cbd5e1; white-space: pre-wrap; }
+
+    .toolbar {
+      position: fixed; bottom: 0; left: 0; right: 0; padding: 0.9rem 1.5rem;
+      background: linear-gradient(to top, rgba(15,23,42,0.98), transparent);
+      display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+    }
+    .nav-btns { display: flex; gap: 0.5rem; }
+    .toolbar button {
+      font-family: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+      padding: 0.5rem 1.1rem; border-radius: 0.5rem; border: 1px solid var(--border);
+      background: var(--card); color: var(--text);
+    }
+    .toolbar button:hover { border-color: var(--accent); color: var(--accent); }
+    .toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .dots { display: flex; gap: 0.35rem; flex-wrap: wrap; max-width: 50%; justify-content: center; }
+    .dots button {
+      width: 7px; height: 7px; border-radius: 9999px; border: none; padding: 0; background: #475569; cursor: pointer;
+    }
+    .dots button.active { background: var(--accent); transform: scale(1.2); }
+    .idx { font-size: 0.8rem; color: var(--muted); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 0.5rem 0; }
+    th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); }
+    th { color: #e2e8f0; font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    td { color: var(--muted); }
+
+    .pill { display: inline-block; font-size: 0.7rem; padding: 0.1rem 0.45rem; border-radius: 4px; margin-right: 0.25rem; }
+    .p-pending { background: #422006; color: #fdba74; }
+    .p-ok { background: #022c22; color: #6ee7b7; }
+    .p-rej { background: #450a0a; color: #fca5a5; }
+    .p-can { background: #1e293b; color: #cbd5e1; }
+    .p-done { background: #0c4a6e; color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <header class="context-bar" id="contextBar" aria-label="Current slide context">
+    <div class="context-inner">
+      <span class="context-doc">Atup-atup Falls · hiking permit app</span>
+      <span class="context-sep" aria-hidden="true">|</span>
+      <span class="context-section" id="contextSection">Title</span>
+    </div>
+    <p class="context-blurb" id="contextBlurb">What this deck is: how visitors, the web app, and admins work together from booking to capacity limits.</p>
+  </header>
+  <div class="deck" id="deck">
+    <!-- 1 -->
+    <section class="slide active title-slide" data-title="Title" data-blurb="What this deck is: how visitors, the web app, and admins work together from booking to capacity limits.">
+      <h1>Atup-atup Falls Hiking<br />Permit Booking System</h1>
+      <p class="sub">End-to-end flow, architecture, and how each piece works</p>
+      <span class="badge">Laravel 11 · Blade · Tailwind (CDN) · SQLite</span>
+    </section>
+
+    <!-- 2 -->
+    <section class="slide" data-title="Overview" data-blurb="Real-world purpose: who books, what a permit is, and what staff control on the back end.">
+      <h3>What it is</h3>
+      <h2>Purpose</h2>
+      <p>
+        A <strong>web application</strong> for <strong>Atup-atup Falls</strong> (Barangay Culandanum, Aborlan, Palawan).
+        Hikers <strong>register and log in</strong>, <strong>request a permit</strong> for a specific hike date and party size, and
+        <strong>track status</strong>. <strong>Administrators</strong> control <strong>daily capacity</strong>, review bookings,
+        and curate a <strong>“places to visit”</strong> gallery on the public landing page.
+      </p>
+      <div class="callout">
+        Core idea: <strong>slots per calendar day</strong> are limited. New bookings (pending) immediately consume slots together with
+        approved ones, until an admin approves, rejects, completes, or the user cancels—each action feeds back into the same availability math.
+      </div>
+    </section>
+
+    <!-- 3 -->
+    <section class="slide" data-title="Roles" data-blurb="Three audiences: public guest, registered hiker, and admin — each with different routes and permissions.">
+      <h3>Actors</h3>
+      <h2>Three layers</h2>
+      <div class="grid-2">
+        <div>
+          <p><strong>Guest (public)</strong></p>
+          <ul>
+            <li>Views <code style="color:#6ee7b7">GET /</code> — landing, gallery, how-it-works</li>
+            <li>Can register and log in (guest-only routes)</li>
+          </ul>
+        </div>
+        <div>
+          <p><strong>Authenticated user</strong></p>
+          <ul>
+            <li>Dashboard, create/view/cancel (pending) bookings</li>
+            <li>JSON availability for a chosen date</li>
+          </ul>
+        </div>
+        <div style="grid-column:1/-1">
+          <p><strong>Admin</strong> (<code style="color:#6ee7b7">user.role === 'admin'</code> + middleware)</p>
+          <ul>
+            <li>Full booking queue: filter, change status, remarks, delete</li>
+            <li>Users: view, change role, delete</li>
+            <li>Daily limits: defaults, per-day overrides, close day</li>
+            <li>Places: CRUD + images + sort order</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 -->
+    <section class="slide" data-title="Architecture" data-blurb="Request pipeline: from URL and middleware to controllers, the availability service, models, and Blade/JSON responses.">
+      <h3>Request path</h3>
+      <h2>High-level architecture</h2>
+      <div class="flow">Browser
+  → routes/web.php (groups: public / guest / auth / admin+auth)
+    → Middleware: web stack, "auth", "admin" (AdminMiddleware: must be admin)
+    → Controller (e.g. BookingController, Admin\BookingController)
+      → Services: BookingAvailability::snapshot() for limits &amp; remaining slots
+      → Eloquent models: User, Booking, DailyLimit, Place, Setting
+    → Blade view + JSON (availability endpoint)</div>
+      <p>
+        <strong>Single app</strong>, server-rendered pages for UI; the booking form uses <strong>AJAX to <code style="color:#6ee7b7">/bookings/availability?date=…</code></strong>
+        so visitors see <strong>live remaining slots</strong> without a full page reload.
+      </p>
+    </section>
+
+    <!-- 5 -->
+    <section class="slide" data-title="Availability" data-blurb="The rule engine: daily cap, closed days, and which booking statuses count toward &quot;used&quot; slots.">
+      <h3>BookingAvailability service</h3>
+      <h2>How daily capacity is calculated</h2>
+      <p>This is the <strong>single source of truth</strong> for “can I book <em>N</em> people on date <em>D</em>?”</p>
+      <ol style="color: var(--muted); margin: 0.75rem 0 0 1.1rem; line-height: 1.7;">
+        <li>Load optional <strong>DailyLimit</strong> row for that calendar date. If present, use its <strong>max_visitors</strong>; else use <strong>Setting default_daily_limit</strong> (e.g. 30).</li>
+        <li>If the override marks the day <strong>closed</strong> (<code>is_closed</code>), <strong>no new bookings</strong>—even if math would allow slots.</li>
+        <li>Sum <strong>visitors</strong> for all <strong>Booking</strong> rows on that <strong>hike_date</strong> where <strong>status</strong> is <strong>pending</strong> or <strong>approved</strong> (rejected, cancelled, completed do not consume capacity).</li>
+        <li><strong>Remaining</strong> = max(0, limit − booked).</li>
+      </ol>
+      <div class="code-block">// Conceptual: remaining = limit - SUM(visitors) WHERE status IN ('pending','approved')</div>
+      <p>Settings also define <strong>max_visitors_per_booking</strong> (upper bound for one submission).</p>
+    </section>
+
+    <!-- 6 -->
+    <section class="slide" data-title="User flow" data-blurb="Step-by-step: land on the site → account → new booking, validation, reference number, and confirmation screen.">
+      <h3>Visitor journey</h3>
+      <h2>From landing to a confirmed request</h2>
+      <div class="flow">1) Home  →  2) Register / Login
+3) Dashboard  →  "Create booking"
+4) Pick hike_date, visitors, optional contact/notes
+5) (Browser) poll availability JSON when date changes
+6) POST /bookings
+   - Validates date ≥ today, visitors within max
+   - Re-checks closed + remaining ≥ visitors (race-safe revalidation)
+7) New row: reference ATU-XXXXXXXX, status = pending
+8) Redirect to booking show page with success flash</div>
+      <p>
+        A <strong>random reference number</strong> is generated; <strong>meeting point</strong> (Sitio Manaile, Brgy. Dumanguena, Narra) is shown in the view.
+        Contact can default from the user profile.
+      </p>
+    </section>
+
+    <!-- 7 -->
+    <section class="slide" data-title="Statuses" data-blurb="Each status (pending, approved, …) and whether it still uses a slot on the calendar.">
+      <h3>Lifecycle</h3>
+      <h2>Booking statuses and what they mean</h2>
+      <table>
+        <thead><tr><th>Status</th><th>Effect on capacity</th><th>Typical use</th></tr></thead>
+        <tbody>
+          <tr><td><span class="pill p-pending">pending</span></td><td>Counts</td><td>Just submitted; awaiting admin</td></tr>
+          <tr><td><span class="pill p-ok">approved</span></td><td>Counts</td><td>Permit accepted for that date &amp; headcount</td></tr>
+          <tr><td><span class="pill p-rej">rejected</span></td><td>Does not count</td><td>Admin declined (frees slot)</td></tr>
+          <tr><td><span class="pill p-can">cancelled</span></td><td>Does not count</td><td>User (pending only) or admin action</td></tr>
+          <tr><td><span class="pill p-done">completed</span></td><td>Does not count</td><td>Hike finished / closed out (frees for reporting)</td></tr>
+        </tbody>
+      </table>
+      <p>
+        <strong>User self-cancel</strong> is only offered in the UI when status is <strong>pending</strong> (and the controller enforces the same). Admins can set
+        <strong>cancelled</strong> on any appropriate row from the admin panel.
+      </p>
+    </section>
+
+    <!-- 8 -->
+    <section class="slide" data-title="Admin" data-blurb="What administrators do after hikers submit: review queue, change status, set limits, manage users and gallery places.">
+      <h3>Operations</h3>
+      <h2>Admin workflow</h2>
+      <ul>
+        <li><strong>Dashboard</strong> — metrics, next days’ capacity, recent activity, upcoming hikes.</li>
+        <li><strong>Bookings list</strong> — filters: status, date, free-text (reference, user name/email). Pagination.</li>
+        <li><strong>Booking detail</strong> — update <strong>status</strong> and optional <strong>admin_remarks</strong>; or delete the row.</li>
+        <li><strong>Daily limits</strong> — set global default in settings; add per-day row to override <strong>max_visitors</strong>, attach <strong>note</strong>, or <strong>close</strong> the day entirely.</li>
+        <li><strong>Users</strong> — list, profile, booking history, <strong>promote to admin</strong>, delete user (cascades bookings).</li>
+        <li><strong>Places</strong> — public gallery content: create/edit/delete, image upload, sort order.</li>
+      </ul>
+    </section>
+
+    <!-- 9 -->
+    <section class="slide" data-title="Data model" data-blurb="Main SQLite tables: users, bookings, daily_limits, settings, places — what each is for.">
+      <h3>Persistence</h3>
+      <h2>Main database entities (SQLite)</h2>
+      <table>
+        <thead><tr><th>Entity</th><th>Role</th></tr></thead>
+        <tbody>
+          <tr><td><strong>users</strong></td><td>Auth identity; <code>role</code> user vs admin; profile fields (phone, address).</td></tr>
+          <tr><td><strong>bookings</strong></td><td>Permit: <code>reference_no</code>, <code>user_id</code>, <code>hike_date</code>, <code>visitors</code>, <code>status</code>, <code>admin_remarks</code>, timestamps.</td></tr>
+          <tr><td><strong>daily_limits</strong></td><td>Optional one row per date: <code>max_visitors</code>, <code>is_closed</code>, <code>note</code>.</td></tr>
+          <tr><td><strong>settings</strong></td><td>Key/value store: default daily cap, max per booking, etc.</td></tr>
+          <tr><td><strong>places</strong></td><td>Gallery items for the landing page: title, description, image path, order.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 10 -->
+    <section class="slide" data-title="Security" data-blurb="How Laravel gates areas: guest vs auth vs admin, and who may see which booking.">
+      <h3>Access control</h3>
+      <h2>How routes are protected</h2>
+      <ul>
+        <li><strong>guest</strong> middleware — only unauthenticated users hit login/register; logged-in users are redirected away.</li>
+        <li><strong>auth</strong> — dashboard, bookings, logout require a session user.</li>
+        <li><strong>User booking views</strong> — <code>authorizeBooking</code> ensures the booking belongs to the current user (admins can also view via admin routes).</li>
+        <li><strong>admin</strong> — prefix <code>/admin</code> requires admin role; others get HTTP 403.</li>
+      </ul>
+      <p>Passwords are <strong>hashed</strong> (Laravel’s default <code>casts</code> on <code>User</code>).</p>
+    </section>
+
+    <!-- 11 -->
+    <section class="slide" data-title="Stack" data-blurb="Where things live in the repo: Laravel version, main folders, and tools (Blade, Tailwind CDN, storage link).">
+      <h3>Implementation</h3>
+      <h2>Tech stack and where code lives</h2>
+      <ul>
+        <li><strong>Framework:</strong> Laravel 11, PHP 8.2+</li>
+        <li><strong>Views:</strong> <code>resources/views</code> — layouts <code>app</code> (public) and <code>admin</code></li>
+        <li><strong>Routes:</strong> <code>routes/web.php</code> — all HTTP routes in one file</li>
+        <li><strong>Core logic:</strong> <code>app/Services/BookingAvailability.php</code></li>
+        <li><strong>Styling:</strong> Tailwind via CDN; brand emerald palette in layouts</li>
+        <li><strong>Assets:</strong> place images in storage; <code>php artisan storage:link</code> for public URLs</li>
+      </ul>
+    </section>
+
+    <!-- 12 -->
+    <section class="slide" data-title="HTTP routes" data-blurb="The important URLs (home, auth, bookings, availability JSON, admin) and what calls them.">
+      <h3>Route map (excerpt)</h3>
+      <h2>Key URLs the app exposes</h2>
+      <table>
+        <thead><tr><th>Method</th><th>Path</th><th>Who</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td>GET</td><td><code style="color:#6ee7b7">/</code></td><td>all</td><td>Home / gallery</td></tr>
+          <tr><td>GET/POST</td><td><code style="color:#6ee7b7">/login</code> …</td><td>guest</td><td>Session login</td></tr>
+          <tr><td>GET/POST</td><td><code style="color:#6ee7b7">/register</code> …</td><td>guest</td><td>Sign up</td></tr>
+          <tr><td>GET</td><td><code style="color:#6ee7b7">/dashboard</code></td><td>user</td><td>User dashboard</td></tr>
+          <tr><td>GET</td><td><code style="color:#6ee7b7">/bookings/availability?date=</code></td><td>user</td><td>JSON snapshot (limit, booked, remaining, closed)</td></tr>
+          <tr><td>POST</td><td><code style="color:#6ee7b7">/bookings</code></td><td>user</td><td>Store new pending booking</td></tr>
+          <tr><td>POST</td><td><code style="color:#6ee7b7">/bookings/{id}/cancel</code></td><td>user</td><td>User cancel (pending only)</td></tr>
+          <tr><td>GET</td><td><code style="color:#6ee7b7">/admin/…</code></td><td>admin</td><td>Dashboard, bookings, users, limits, places</td></tr>
+        </tbody>
+      </table>
+      <p style="margin-top:0.75rem">Use <code style="color:#6ee7b7">php artisan route:list</code> for the full, authoritative list with route names.</p>
+    </section>
+
+    <!-- 13 -->
+    <section class="slide" data-title="API shape" data-blurb="The JSON shape the booking form uses to show remaining slots and closed days in the browser.">
+      <h3>Availability response</h3>
+      <h2>What the front end receives (JSON)</h2>
+      <p>GET <code style="color:#6ee7b7">/bookings/availability?date=YYYY-MM-DD</code> returns a merge of the snapshot plus UI helpers:</p>
+      <div class="code-block">{
+  "date": "2026-04-27",
+  "formatted_date": "April 27, 2026",
+  "is_past": false,
+  "limit": 30,
+  "booked": 12,
+  "remaining": 18,
+  "closed": false,
+  "note": null
+}</div>
+      <p>The <strong>create form</strong> uses this to show remaining headcount. The <strong>server repeats the same <code>BookingAvailability::snapshot</code> check on POST</strong> so the user cannot overbook if someone else books first.</p>
+    </section>
+
+    <!-- 14 -->
+    <section class="slide" data-title="Edge cases" data-blurb="What the server does when a day is closed, slots run out, or two people book the last places at once.">
+      <h3>Validation &amp; race conditions</h3>
+      <h2>What happens when something conflicts</h2>
+      <ul>
+        <li><strong>Day closed in admin</strong> — <code>closed === true</code> → form error: choose another day (even if <code>remaining</code> would be positive).</li>
+        <li><strong>Not enough remaining slots</strong> — e.g. only 2 left but the user asked for 4 → field error on <code>visitors</code>.</li>
+        <li><strong>Double booking race</strong> — two users submit the last slots; second POST fails server-side validation (snapshot recomputed in <code>store</code>).</li>
+        <li><strong>Date in the past</strong> — <code>hike_date</code> must be <code>after_or_equal:today</code> (for creation).</li>
+        <li><strong>Per-booking cap</strong> — <code>visitors</code> must be ≤ <code>max_visitors_per_booking</code> from settings, regardless of remaining.</li>
+      </ul>
+    </section>
+
+    <!-- 15 -->
+    <section class="slide" data-title="Summary" data-blurb="One-paragraph recap tying together public site, user bookings, admin actions, and daily limits.">
+      <h3>End state</h3>
+      <h2>System flow in one paragraph</h2>
+      <p>
+        The <strong>public site</strong> markets the destination and educates guests. <strong>Registered users</strong> create <strong>pending</strong> bookings
+        that <strong>reserve capacity</strong> according to <strong>daily limits</strong> and <strong>closed days</strong>. <strong>Administrators</strong> moderate the queue
+        and adjust limits; <strong>status changes</strong> and <strong>cancellations</strong> keep slot accounting aligned with the <strong>BookingAvailability</strong> rules.
+        The <strong>places</strong> module keeps marketing content fresh without code changes.
+      </p>
+      <p style="margin-top:1.25rem;font-size:0.9rem;">
+        Open this file in a browser, or from project root: <code style="color:#6ee7b7">php artisan serve</code> and visit
+        <code style="color:#6ee7b7">/system-presentation.html</code>
+      </p>
+    </section>
+  </div>
+
+  <div class="toolbar">
+    <div class="nav-btns">
+      <button type="button" id="prev" aria-label="Previous slide">← Previous</button>
+      <button type="button" id="next" aria-label="Next slide">Next →</button>
+    </div>
+    <div class="dots" id="dots" aria-hidden="true"></div>
+    <span class="idx" id="idx">1 / 15</span>
+  </div>
+
+  <script>
+    (function () {
+      var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+      var i = 0;
+      var dots = document.getElementById("dots");
+      var idx = document.getElementById("idx");
+      var prev = document.getElementById("prev");
+      var next = document.getElementById("next");
+      var isTop = (window === window.top);
+      var contextSection = document.getElementById("contextSection");
+      var contextBlurb = document.getElementById("contextBlurb");
+
+      function renderDots() {
+        dots.innerHTML = "";
+        slides.forEach(function (_, j) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.setAttribute("aria-label", "Go to slide " + (j + 1));
+          if (j === i) b.className = "active";
+          b.addEventListener("click", function () { go(j); });
+          dots.appendChild(b);
+        });
+      }
+
+      function go(n) {
+        if (n < 0) n = 0;
+        if (n >= slides.length) n = slides.length - 1;
+        i = n;
+        slides.forEach(function (s, j) { s.classList.toggle("active", j === i); });
+        if (isTop) {
+          try { document.title = (slides[i].dataset.title || "Slide " + (i + 1)) + " — Atup-atup System"; } catch (e) {}
+        }
+        if (contextSection) {
+          contextSection.textContent = slides[i].getAttribute("data-title") || "Slide " + (i + 1);
+        }
+        if (contextBlurb) {
+          var b = slides[i].getAttribute("data-blurb");
+          contextBlurb.textContent = b || "";
+          contextBlurb.style.display = b ? "" : "none";
+        }
+        idx.textContent = (i + 1) + " / " + slides.length;
+        prev.disabled = i === 0;
+        next.disabled = i === slides.length - 1;
+        renderDots();
+      }
+
+      prev.addEventListener("click", function () { go(i - 1); });
+      next.addEventListener("click", function () { go(i + 1); });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); go(i - 1); }
+        if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); go(i + 1); }
+        if (e.key === "Home") { e.preventDefault(); go(0); }
+        if (e.key === "End") { e.preventDefault(); go(slides.length - 1); }
+      });
+      go(0);
+    })();
+  </script>
+</body>
+</html>
